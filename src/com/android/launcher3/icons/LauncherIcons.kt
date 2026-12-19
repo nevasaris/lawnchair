@@ -21,6 +21,8 @@ import android.graphics.Rect
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.UserHandle
+import app.lawnchair.icons.CustomAdaptiveIconDrawable
+import app.lawnchair.icons.MonochromeBitmapDrawable
 import app.lawnchair.icons.mono.LawnchairMonoIconThemeController
 import com.android.launcher3.Flags
 import com.android.launcher3.InvariantDeviceProfile
@@ -61,14 +63,25 @@ internal constructor(
     }
 
     /**
-     * LC: [BaseIconFactory] only themes icons that end up adaptive. With forced monochrome, also
-     * theme legacy icons that were not wrapped (wrapping disabled) and icon pack bitmaps.
+     * LC: [BaseIconFactory] only themes icons that end up adaptive. Also theme bitmaps that carry
+     * themed art ([MonochromeBitmapDrawable]) and, with forced monochrome, legacy icons that were
+     * not wrapped (wrapping disabled) and icon pack bitmaps.
      */
     override fun createBadgedIconBitmap(
         icon: Drawable,
         options: BaseIconFactory.IconOptions?,
     ): BitmapInfo {
         val info = super.createBadgedIconBitmap(icon, options)
+        if (IconProvider.ATLEAST_T && icon is MonochromeBitmapDrawable) {
+            // Same as a native monochrome layer: the bitmap stays the coloured icon.
+            info.themedBitmap = mThemeController?.createThemedBitmap(
+                CustomAdaptiveIconDrawable(null, null, icon.monochrome),
+                info,
+                this,
+                options?.mSourceHint,
+            )
+            return info
+        }
         val controller = mThemeController as? LawnchairMonoIconThemeController ?: return info
         if (
             !IconProvider.ATLEAST_T ||

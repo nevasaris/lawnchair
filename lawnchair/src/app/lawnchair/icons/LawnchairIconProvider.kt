@@ -18,6 +18,8 @@ import android.content.pm.ComponentInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageItemInfo
 import android.content.res.Resources
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.UserHandle
@@ -27,6 +29,7 @@ import android.util.Log
 import androidx.core.content.getSystemService
 import androidx.core.graphics.drawable.toDrawable
 import app.lawnchair.data.iconoverride.IconOverrideRepository
+import app.lawnchair.icons.ExtendedBitmapDrawable.Companion.isFromIconPack
 import app.lawnchair.icons.iconpack.IconPack
 import app.lawnchair.icons.iconpack.IconPackProvider
 import app.lawnchair.icons.mono.MonochromeMaskGenerator
@@ -40,7 +43,9 @@ import com.android.launcher3.R
 import com.android.launcher3.dagger.ApplicationContext
 import com.android.launcher3.dagger.LauncherAppSingleton
 import com.android.launcher3.graphics.ThemeManager
+import com.android.launcher3.icons.BitmapInfo
 import com.android.launcher3.icons.ClockDrawableWrapper
+import com.android.launcher3.icons.IconProvider
 import com.android.launcher3.icons.LauncherIconProvider
 import com.android.launcher3.icons.mono.ThemedIconDrawable
 import com.android.launcher3.util.ComponentKey
@@ -162,7 +167,7 @@ class LawnchairIconProvider @Inject constructor(
             return baseIcon
         }
 
-        return resolveThemedIcon(packageName, componentName, iconEntry, iconDpi) ?: baseIcon
+        return resolveThemedIcon(packageName, componentName, iconEntry, iconDpi, baseIcon) ?: baseIcon
     }
 
     private fun resolveThemedIcon(
@@ -170,8 +175,8 @@ class LawnchairIconProvider @Inject constructor(
         componentName: ComponentName?,
         iconEntry: IconEntry,
         iconDpi: Int,
+        baseIcon: Drawable,
     ): Drawable? {
-        val themedColors = ThemedIconDrawable.getColors(context)
         val clock = iconPackProvider.getClockMetadata(iconEntry)
 
         return when {
@@ -183,7 +188,7 @@ class LawnchairIconProvider @Inject constructor(
             packageName == mClock.packageName -> {
                 // is clock app but icon might not be adaptive, fallback to static themed clock
                 val clockThemedData = ThemeData(context.resources, R.drawable.themed_icon_static_clock)
-                clockThemedData.loadPaddedDrawable()?.let { themedAdaptiveIcon(themedColors, it) }
+                clockThemedData.loadPaddedDrawable()?.let { themedIcon(baseIcon, it) }
             }
 
             packageName == mCalendar.packageName -> {
@@ -196,12 +201,12 @@ class LawnchairIconProvider @Inject constructor(
                 // regular icon
                 val nativeThemed = componentName?.let { ThemedIconCompat.getThemedIcon(context, it) }
                 if (nativeThemed != null) {
-                    themedAdaptiveIcon(themedColors, nativeThemed)
+                    themedIcon(baseIcon, nativeThemed)
                 } else {
                     val themeData = getThemeDataForPackage(packageName)
                     // Clock/calendar theme entries can be arrays rather than drawables.
                     // Return null so the caller can use the icon-pack or system fallback.
-                    themeData?.loadPaddedDrawable()?.let { themedAdaptiveIcon(themedColors, it) }
+                    themeData?.loadPaddedDrawable()?.let { themedIcon(baseIcon, it) }
                 }
             }
         }
@@ -218,7 +223,7 @@ class LawnchairIconProvider @Inject constructor(
         return "$base|lc:" +
             "ip=${iconPackPref.get()}," +
             "tip=${themedIconSourcePref.get()}," +
-            "ti=${prefs.themedIcons.get()}," +
+            "ti=${prefs.themedIcons.get()}:$THEMED_ICON_FORMAT," +
             "dti=${prefs.drawerThemedIcons.get()}," +
             "fm=${forcedMonochromeState()}," +
             "ov=$overrideState"
@@ -229,18 +234,25 @@ class LawnchairIconProvider @Inject constructor(
         if (forceMonochrome) "true:g${MonochromeMaskGenerator.VERSION}" else "false"
 
     /**
-     * Builds an icon pre-coloured with the themed colours. With forced monochrome, the foreground
-     * is also exposed as the monochrome layer so it is themed as a native monochrome icon instead
-     * of going through mask generation.
+     * On Android 13+, keeps [base] in colour and attaches [themed] as its monochrome art, so it is
+     * themed only where themed icons are shown (e.g. Home only, not the drawer). Older versions
+     * have no monochrome theming, so the icon is pre-coloured instead.
      */
-    private fun themedAdaptiveIcon(colors: IntArray, foreground: Drawable): Drawable {
-        foreground.setTint(colors[1])
-        val monochrome = if (forceMonochrome) {
-            foreground.constantState?.newDrawable()?.mutate()
-        } else {
-            null
+    private fun themedIcon(base: Drawable, themed: Drawable): Drawable {
+        if (IconProvider.ATLEAST_T) {
+            when (base) {
+                is BitmapInfo.Extender -> Unit
+                is AdaptiveIconDrawable ->
+                    return CustomAdaptiveIconDrawable(base.background, base.foreground, themed)
+                is BitmapDrawable ->
+                    return MonochromeBitmapDrawable(context.resources, base.bitmap, base.isFromIconPack, themed)
+            }
         }
-        return CustomAdaptiveIconDrawable(colors[0].toDrawable(), foreground, monochrome)
+        // shortcut: other drawable types (e.g. icon pack vectors) stay pre-coloured everywhere;
+        // carry the themed art for them too if a pack needs it.
+        val colors = ThemedIconDrawable.getColors(context)
+        themed.setTint(colors[1])
+        return CustomAdaptiveIconDrawable(colors[0].toDrawable(), themed)
     }
 
     override fun getThemeDataForPackage(packageName: String?): ThemeData? = themeMap[packageName]
@@ -433,5 +445,8 @@ class LawnchairIconProvider @Inject constructor(
 
     companion object {
         const val TAG = "LawnchairIconProvider"
+
+        // Bump when themed icon output changes so cached icons are rebuilt.
+        private const val THEMED_ICON_FORMAT = 2
     }
 }
