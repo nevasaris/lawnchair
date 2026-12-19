@@ -301,6 +301,12 @@ android {
             }
         }
 
+        // LC: Pure JVM unit tests (no Android framework). Run with ./gradlew test<Variant>UnitTest
+        test {
+            java.srcDirs = ['tests/unit/src']
+            kotlin.directories.addAll('tests/unit/src')
+        }
+
         lawn {
             java.srcDirs = ['src_flags', 'src_shortcuts_overrides', 'lawnchair/src', 'tests/shared']
             kotlin.directories.addAll('src_flags', 'src_shortcuts_overrides', 'lawnchair/src', 'tests/shared')
@@ -378,6 +384,8 @@ composeCompiler {
 addFrameworkJar('framework-16.jar')
 
 dependencies {
+    testImplementation libs.junit
+
     implementation projects.iconloaderlib
     implementation projects.searchuilib
     implementation projects.animationlib

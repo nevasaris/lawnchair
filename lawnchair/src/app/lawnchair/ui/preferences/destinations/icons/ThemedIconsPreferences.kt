@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -45,7 +44,6 @@ import app.lawnchair.ui.preferences.components.layout.ExpandAndShrink
 import app.lawnchair.ui.preferences.components.layout.PreferenceGroup
 import app.lawnchair.ui.preferences.components.layout.PreferenceLayout
 import app.lawnchair.ui.preferences.components.layout.PreferenceTemplate
-import app.lawnchair.ui.util.addIf
 import com.android.launcher3.R
 import com.android.launcher3.util.painterResource
 
@@ -144,12 +142,10 @@ fun ThemedIconsPreferences(
 
         ExpandAndShrink(currentState != ThemedIconsState.Off) {
             PreferenceGroup(heading = stringResource(id = R.string.settings)) {
-                val fallbackEnabled = !forceMonochromeAdapter.state.value
                 ListPreference(
                     adapter = themedIconPackAdapter,
                     entries = themedIconPackEntries,
                     label = stringResource(id = R.string.fallback_icon_source_title),
-                    enabled = fallbackEnabled,
                     endWidget = {
                         themedIconPacks.firstOrNull { it.packageName == themedIconPackAdapter.state.value }
                             .let {
@@ -157,11 +153,7 @@ fun ThemedIconsPreferences(
                                     Image(
                                         painter = painterResource(it.icon),
                                         contentDescription = null,
-                                        modifier = Modifier
-                                            .size(42.dp)
-                                            .addIf(!fallbackEnabled) {
-                                                alpha(0.38f)
-                                            },
+                                        modifier = Modifier.size(42.dp),
                                     )
                                 }
                             }

@@ -2,6 +2,8 @@ package app.lawnchair.icons
 
 import android.content.Context
 import android.util.Log
+import app.lawnchair.data.iconoverride.IconOverrideRepository
+import app.lawnchair.icons.mono.LawnchairMonoIconThemeController
 import app.lawnchair.icons.shape.IconShape
 import app.lawnchair.icons.shape.PathShapeDelegate
 import app.lawnchair.preferences.PreferenceChangeListener
@@ -14,7 +16,7 @@ import com.android.launcher3.concurrent.annotations.Ui
 import com.android.launcher3.dagger.ApplicationContext
 import com.android.launcher3.dagger.LauncherAppSingleton
 import com.android.launcher3.graphics.ThemeManager
-import com.android.launcher3.icons.mono.MonoIconThemeController
+import com.android.launcher3.icons.SourceHint
 import com.android.launcher3.icons.mono.ThemedIconDrawable
 import com.android.launcher3.util.DaggerSingletonTracker
 import com.android.launcher3.util.DisplayController
@@ -59,6 +61,18 @@ constructor(
     private val prefListener = PreferenceChangeListener {
         uiExecutor.execute { verifyIconState() }
     }
+
+    private val overrideRepo by lazy { IconOverrideRepository.INSTANCE.get(context) }
+
+    // Manually customized icons keep their chosen look; they are never mask-generated.
+    private val skipGeneration: (SourceHint) -> Boolean = { overrideRepo.overridesMap.containsKey(it.key) }
+
+    // Reuse controllers to allow the equality check in verifyIconState. Native monochrome layers
+    // are preferred by both; the forced one generates masks for the rest.
+    private val monoThemeController =
+        LawnchairMonoIconThemeController(shouldForceThemeIcon = false)
+    private val forcedMonoThemeController =
+        LawnchairMonoIconThemeController(shouldForceThemeIcon = true, skipGeneration = skipGeneration)
 
     override var iconState = parseIconStateV2(null)
 
@@ -145,9 +159,9 @@ constructor(
         val folderShapeKey = currentFolderShape.getHashString() + currentPrefs1State
         val themeController = iconControllerFactory.createThemeController()?.let {
             if (prefs1.forceIconMonochrome.get()) {
-                FORCED_MONO_THEME_CONTROLLER
+                forcedMonoThemeController
             } else {
-                MONO_THEME_CONTROLLER
+                monoThemeController
             }
         }
         val themedColorsKey =
@@ -183,7 +197,4 @@ constructor(
     }
 }
 
-// Reuse controllers to allow the equality check in verifyIconState.
-private val MONO_THEME_CONTROLLER = MonoIconThemeController()
-private val FORCED_MONO_THEME_CONTROLLER = MonoIconThemeController(shouldForceThemeIcon = true)
 private const val TAG = "LawnchairThemeManager"

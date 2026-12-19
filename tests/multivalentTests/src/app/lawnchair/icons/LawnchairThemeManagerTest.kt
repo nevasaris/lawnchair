@@ -24,6 +24,7 @@ import android.platform.test.flag.junit.SetFlagsRule
 import android.util.DisplayMetrics
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
+import app.lawnchair.icons.mono.LawnchairMonoIconThemeController
 import app.lawnchair.preferences.PreferenceManager
 import com.android.launcher3.FakeLauncherPrefs
 import com.android.launcher3.Flags
@@ -128,6 +129,25 @@ class LawnchairThemeManagerTest {
 
         assertThat(themeManager.iconState).isNotEqualTo(previousState)
         assertThat(callbackCalled).isTrue()
+    }
+
+    @Test
+    fun `force monochrome selects the generating controller and back`() {
+        themeManager.isMonoThemeEnabled = true
+        waitForPreferenceChanges()
+        assertThat((themeManager.themeController as LawnchairMonoIconThemeController).shouldForceThemeIcon)
+            .isFalse()
+
+        prefs.forceIconMonochrome.set(true)
+        waitForPreferenceChanges()
+        assertThat((themeManager.themeController as LawnchairMonoIconThemeController).shouldForceThemeIcon)
+            .isTrue()
+
+        // Disabling restores native-only theming, so unsupported icons keep their originals.
+        prefs.forceIconMonochrome.set(false)
+        waitForPreferenceChanges()
+        assertThat((themeManager.themeController as LawnchairMonoIconThemeController).shouldForceThemeIcon)
+            .isFalse()
     }
 
     private fun adaptiveIcon(monochrome: ColorDrawable?) =

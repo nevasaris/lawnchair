@@ -29,6 +29,7 @@ import androidx.core.graphics.drawable.toDrawable
 import app.lawnchair.data.iconoverride.IconOverrideRepository
 import app.lawnchair.icons.iconpack.IconPack
 import app.lawnchair.icons.iconpack.IconPackProvider
+import app.lawnchair.icons.mono.MonochromeMaskGenerator
 import app.lawnchair.icons.picker.IconEntry
 import app.lawnchair.icons.picker.IconType
 import app.lawnchair.preferences.PreferenceManager
@@ -57,6 +58,7 @@ class LawnchairIconProvider @Inject constructor(
 ) {
     private val prefs = PreferenceManager.getInstance(context)
     private val themedIconsEnabled get() = prefs.themedIcons.get()
+    private val forceMonochrome get() = prefs.forceIconMonochrome.get()
 
     private val iconPackPref = prefs.iconPackPackage
     private val themedIconSourcePref = prefs.themedIconPackPackage
@@ -96,11 +98,6 @@ class LawnchairIconProvider @Inject constructor(
         val overrideItem = overrideRepo.overridesMap[componentKey]
         if (overrideItem != null) {
             return overrideItem.toIconEntry()
-        }
-
-        // if forced monochrome is enabled, fallback to launcher3 behavior
-        if (prefs.forceIconMonochrome.get()) {
-            return null
         }
 
         val iconPack = iconPack ?: return null
@@ -186,12 +183,7 @@ class LawnchairIconProvider @Inject constructor(
             packageName == mClock.packageName -> {
                 // is clock app but icon might not be adaptive, fallback to static themed clock
                 val clockThemedData = ThemeData(context.resources, R.drawable.themed_icon_static_clock)
-                clockThemedData.loadPaddedDrawable()?.let { foreground ->
-                    CustomAdaptiveIconDrawable(
-                        themedColors[0].toDrawable(),
-                        foreground.apply { setTint(themedColors[1]) },
-                    )
-                }
+                clockThemedData.loadPaddedDrawable()?.let { themedAdaptiveIcon(themedColors, it) }
             }
 
             packageName == mCalendar.packageName -> {
@@ -204,20 +196,12 @@ class LawnchairIconProvider @Inject constructor(
                 // regular icon
                 val nativeThemed = componentName?.let { ThemedIconCompat.getThemedIcon(context, it) }
                 if (nativeThemed != null) {
-                    CustomAdaptiveIconDrawable(
-                        themedColors[0].toDrawable(),
-                        nativeThemed.apply { setTint(themedColors[1]) },
-                    )
+                    themedAdaptiveIcon(themedColors, nativeThemed)
                 } else {
                     val themeData = getThemeDataForPackage(packageName)
                     // Clock/calendar theme entries can be arrays rather than drawables.
                     // Return null so the caller can use the icon-pack or system fallback.
-                    themeData?.loadPaddedDrawable()?.let { foreground ->
-                        CustomAdaptiveIconDrawable(
-                            themedColors[0].toDrawable(),
-                            foreground.apply { setTint(themedColors[1]) },
-                        )
-                    }
+                    themeData?.loadPaddedDrawable()?.let { themedAdaptiveIcon(themedColors, it) }
                 }
             }
         }
@@ -236,16 +220,30 @@ class LawnchairIconProvider @Inject constructor(
             "tip=${themedIconSourcePref.get()}," +
             "ti=${prefs.themedIcons.get()}," +
             "dti=${prefs.drawerThemedIcons.get()}," +
-            "fm=${prefs.forceIconMonochrome.get()}," +
+            "fm=${forcedMonochromeState()}," +
             "ov=$overrideState"
     }
 
-    override fun getThemeDataForPackage(packageName: String?): ThemeData? {
-        if (prefs.forceIconMonochrome.get()) {
-            return null
+    // Includes the generator version so cached generated masks are rebuilt when it changes.
+    private fun forcedMonochromeState(): String =
+        if (forceMonochrome) "true:g${MonochromeMaskGenerator.VERSION}" else "false"
+
+    /**
+     * Builds an icon pre-coloured with the themed colours. With forced monochrome, the foreground
+     * is also exposed as the monochrome layer so it is themed as a native monochrome icon instead
+     * of going through mask generation.
+     */
+    private fun themedAdaptiveIcon(colors: IntArray, foreground: Drawable): Drawable {
+        foreground.setTint(colors[1])
+        val monochrome = if (forceMonochrome) {
+            foreground.constantState?.newDrawable()?.mutate()
+        } else {
+            null
         }
-        return themeMap[packageName]
+        return CustomAdaptiveIconDrawable(colors[0].toDrawable(), foreground, monochrome)
     }
+
+    override fun getThemeDataForPackage(packageName: String?): ThemeData? = themeMap[packageName]
 
     override fun getThemedIconMap(): MutableMap<String, ThemeData> {
         val themedIconMap = ArrayMap<String, ThemeData>()

@@ -19,7 +19,9 @@ import android.content.Context
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.Drawable
 import android.os.UserHandle
+import app.lawnchair.icons.mono.LawnchairMonoIconThemeController
 import com.android.launcher3.Flags
 import com.android.launcher3.InvariantDeviceProfile
 import com.android.launcher3.dagger.ApplicationContext
@@ -56,6 +58,30 @@ internal constructor(
     fun recycle() {
         clear()
         pool.add(this)
+    }
+
+    /**
+     * LC: [BaseIconFactory] only themes icons that end up adaptive. With forced monochrome, also
+     * theme legacy icons that were not wrapped (wrapping disabled) and icon pack bitmaps.
+     */
+    override fun createBadgedIconBitmap(
+        icon: Drawable,
+        options: BaseIconFactory.IconOptions?,
+    ): BitmapInfo {
+        val info = super.createBadgedIconBitmap(icon, options)
+        val controller = mThemeController as? LawnchairMonoIconThemeController ?: return info
+        if (
+            !IconProvider.ATLEAST_T ||
+            !controller.shouldForceThemeIcon ||
+            info.themedBitmap != null ||
+            icon is AdaptiveIconDrawable ||
+            icon is BitmapInfo.Extender
+        ) {
+            return info
+        }
+        info.themedBitmap =
+            controller.createThemedBitmapForNonAdaptive(icon, info, this, options?.mSourceHint)
+        return info
     }
 
     override fun getUserInfo(user: UserHandle): UserIconInfo {
